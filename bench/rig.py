@@ -378,6 +378,10 @@ def start(world=None, guests=1):
         # Steam lets a second copy start only with this beside the game.
         app_id.write_text(APP_ID, encoding="ascii")
     host = Game("host")
+    if world:
+        # What the guests carried in an earlier copy: 790 alloy frames came along into a new one.
+        for f in host.io.parent.glob(f"rigguest*/guest_inventory_*{WORLD}*"):
+            f.unlink()
     launch(host, folder)
     host.do("host", world=WORLD)
     host.wait_log("world settled", 180)
