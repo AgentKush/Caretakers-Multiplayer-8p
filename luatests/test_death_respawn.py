@@ -428,3 +428,46 @@ def test_a_respawn_at_a_player_asked_for_while_off_means_the_boat(game):
     assert tuple(game.eval(f'me.tp.{k}') for k in "XYZ") == (5000, 6000, 400)
     assert any("turned the respawn at players off" in l for l in table(game.eval('logs')))
     game.run('package.loaded.hostset = nil')
+
+
+COLD = """
+    loops, attr = {}, { [1] = 30, [7] = 60, [8] = 100 }
+    LoopInGameThreadWithDelay = function(ms, fn) loops[#loops + 1] = fn end
+    survival.HasAttribute = function(_, t) return attr[t] ~= nil end
+    survival.GetAttributeValue = function(_, t, o) o.OutValue = attr[t] end
+    survival.GetAttributeMinValue = function(_, t, o) o.OutValue = 0 end
+    survival.GetAttributeMaxValue = function(_, t, o) o.OutValue = 100 end
+    survival.SetAttributeValue = function(_, t, v) attr[t] = v end
+    NOW = 1000 os.time = function() return NOW end
+    function cold() attr[1], attr[7] = 30, 60 for _, f in ipairs(loops) do f() end return attr[1], attr[7] end
+"""
+
+
+def _respawn(game):
+    game.run('dead = true death.tick() death.choose("boat") death.tick() dead = false death.tick()')
+
+
+def test_a_revived_player_is_kept_warm_for_five_minutes(game):
+    """Upstream: revived in the cold, the player froze to death again within seconds."""
+    game.run(SETUP)
+    game.run(COLD)
+    _respawn(game)
+    assert game.eval("#loops") == 1
+    assert tuple(game.eval("{cold()}").values()) == (37, 0)
+    game.run("NOW = 1299")
+    assert tuple(game.eval("{cold()}").values()) == (37, 0)
+    game.run("NOW = 1300")
+    assert tuple(game.eval("{cold()}").values()) == (30, 60)
+    # A second death: the same loop.
+    _respawn(game)
+    assert game.eval("#loops") == 1 and tuple(game.eval("{cold()}").values()) == (37, 0)
+
+
+@pytest.mark.parametrize("ends", ["death.reset()", "dead = true cold() dead = false"])
+def test_the_warmth_ends_with_the_world_and_the_next_death(game, ends):
+    game.run(SETUP)
+    game.run(COLD)
+    _respawn(game)
+    assert tuple(game.eval("{cold()}").values()) == (37, 0)
+    game.run(ends)
+    assert tuple(game.eval("{cold()}").values()) == (30, 60)

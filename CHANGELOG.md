@@ -53,6 +53,7 @@ Network protocol 0.5.10-mp8: all players need this build.
 - A dead robot another player had carried could be seen but not taken apart or picked up: only its picture was moved, its body stayed where he had lifted it. The body now comes along (report 20261221-233927).
 - While diving, the game's death sound came every 80 seconds though nobody died: under water the game takes a character's health, and each diving player's puppet died in the other games and was made anew. A puppet's health is now filled up every second (report 20261221-215325).
 - On a boat another player steers, the names over the players' heads jittered.
+- A player revived in a cold place could freeze to death again within seconds, over and over: only the hypothermia was cleared, once, and the body stayed cold. Both are now held for five minutes after a revive, until the next death at the latest (not seen in the game with this version yet).
 
 #### Items
 
