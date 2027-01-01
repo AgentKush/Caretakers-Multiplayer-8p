@@ -113,6 +113,40 @@ def test_output_waits_fastened_while_the_boat_is_under_way_then_falls(game):
     assert game.eval("underway()") == 0
 
 
+def test_what_a_player_dropped_falls_on_a_sailing_deck_at_its_speed(game):
+    game.run(DROPS)
+    game.run('function root:SetPhysicsLinearVelocity(v) self.v = v end props.watch = function(id) watched = id end')
+    game.run('speed = 300 root.sim = false root.par = hull queue[1] = { path = "P", id = "a", held = true, hand = 2, boat = keep.ref(boat) } tick()')
+    assert game.eval("root.sim") is True and game.eval("root.par") is None
+    assert game.eval("root.v.X") == 300 and game.eval("watched") == "a"
+    assert game.eval("underway()") == 0
+
+
+def test_a_big_stack_does_not_wait_for_the_machines_gap(game):
+    """One per 0.6 s, a stack of 560 boxes hung in the air for minutes (user 2027-01-01)."""
+    game.run(DROPS)
+    game.run("""
+        function root:SetPhysicsLinearVelocity() end
+        props.watch = function(id) fell = (fell or "") .. id end
+        for i = 1, 3 do
+            queue[#queue + 1] = { path = "P", id = "a" .. i, hand = 2 }
+            queue[#queue + 1] = { path = "P", id = "b" .. i, hand = 3 }
+        end
+        release() first = fell release() release()
+    """)
+    assert game.eval("first") == "a1b1" and game.eval("fell") == "a1b1a2b2a3b3"
+    assert game.eval("#queue") == 0
+
+
+def test_machine_output_keeps_its_gap(game):
+    game.run(DROPS)
+    game.run("""
+        for i = 1, 2 do queue[i] = { path = "P", id = "a", held = true } end
+        release() release() waiting = #queue clock = clock + 0.7 release()
+    """)
+    assert game.eval("waiting") == 1 and game.eval("#queue") == 0
+
+
 def test_output_taken_off_the_boat_meanwhile_is_not_touched(game):
     game.run(DROPS)
     game.run('speed = 300 root.sim = false root.par = hull queue[1] = { path = "P", id = "a", held = true, boat = keep.ref(boat) } tick()')

@@ -250,7 +250,7 @@ local function draw(pc, t)
                 e.text:SetText(FText(text))
             end
             size = size or screenSize(pc, t)
-            local l, out = { X = x, Y = y, Z = z }, {}
+            local l, out = marks.seen({ X = x, Y = y, Z = z }), {}
             local ahead = StaticFindObject(WLL):ProjectWorldLocationToWidgetPosition(pc, l, out, false) == true
             local at = ahead and ((out.X and out) or out.ScreenPosition)
             local m = CFG.EDGE_IN

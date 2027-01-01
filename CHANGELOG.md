@@ -52,6 +52,7 @@ Network protocol 0.5.10-mp8: all players need this build.
 - A grenade another player threw was not seen or heard: the game makes it only for the one who throws it. The others now see it fly, blink and explode or burn, at the place where it did for its thrower; it deals its damage in the thrower's game alone (report 20261221-231817).
 - A dead robot another player had carried could be seen but not taken apart or picked up: only its picture was moved, its body stayed where he had lifted it. The body now comes along (report 20261221-233927).
 - While diving, the game's death sound came every 80 seconds though nobody died: under water the game takes a character's health, and each diving player's puppet died in the other games and was made anew. A puppet's health is now filled up every second (report 20261221-215325).
+- On a boat another player steers, the names over the players' heads jittered.
 
 #### Items
 
@@ -62,6 +63,9 @@ Network protocol 0.5.10-mp8: all players need this build.
 - A stack of machines (batteries, tanks) dropped from the inventory: only what fell out in the first 4 seconds reached the others.
 - Something put down could be missing for the others when their game had just given the same number to a thing of its own.
 - With three players taking the same item at once, two could keep it.
+- What a guest dropped on a boat under way stayed hanging in the air: it now falls onto the deck.
+- What one player dropped could not be grabbed by the others, only put into the backpack.
+- A guest picking something up on a boat under way waited up to 3 seconds while it dragged along the deck behind them: it now comes at once. Still open: how it looks and the knocking sound on the way.
 - A charged battery or fuelled backpack came out of a shared box empty (not seen in the game yet).
 
 #### Missions

@@ -218,8 +218,11 @@ local function freezeOnFollowedBoat(actor, entry)
     end
     still.off(actor.RootComponent)
     local r = actor:K2_GetActorRotation()
-    local okF, floor = pcall(onFloor, actor, l)
-    if okF and floor and floor.Z < l.Z then l = floor end
+    -- What a player drops falls from where it came out, in the game that moves the boat.
+    if machine then
+        local okF, floor = pcall(onFloor, actor, l)
+        if okF and floor and floor.Z < l.Z then l = floor end
+    end
     entry.frozen = { loc = { X = l.X, Y = l.Y, Z = l.Z }, rot = Rot(RotP(r) or 0, r.Yaw or 0, r.Roll or 0) }
 end
 
@@ -431,29 +434,44 @@ local function releaseUnderway()
     end
 end
 
-local function releaseMachineOutput()
-    releaseUnderway()
-    if #machineQueue == 0 or now() - lastMachineDrop < MACHINE_GAP then return end
-    local m = table.remove(machineQueue, 1)
+local function release(m)
     local a = StaticFindObject(m.path)
     local root = a and a:IsValid() and a.RootComponent
     if not (root and root:IsValid()) then piecekeep.drop(m.boat) return end
     -- Waiting its turn the boat set off: fastened until it lies still again.
     local boat = piecekeep.deref(m.boat)
-    if boat and boatMoving(boat) and props.fastenOnBoat(root, boat) then
+    if boat and not m.hand and boatMoving(boat) and props.fastenOnBoat(root, boat) then
         piecekeep.set(root, m.id, "hold", boat)
         underway[#underway + 1] = { path = m.path, id = m.id, boat = m.boat }
         return
     end
     piecekeep.drop(m.boat)
-    lastMachineDrop = now()
+    if not m.hand then lastMachineDrop = now() end
     if m.held then props.unfasten(root) end
     root:SetSimulatePhysics(true)
+    -- With the boat's own speed, as the game throws one out: without it a piece
+    -- stood still in the world while the deck sailed on under it.
+    if m.hand and boat then root:SetPhysicsLinearVelocity(boat:GetVelocity(), false, FName("None")) end
     root:WakeAllRigidBodies()
     piecekeep.set(root, m.id, "fall")
+    if m.hand then props.watch(m.id, root) return end
     local l = root:K2_GetComponentLocation()
     following[#following + 1] = followEntry({ comp = root, id = m.id, untilT = now() + FOLLOW_SECONDS, still = 0,
         start = { X = l.X, Y = l.Y, Z = l.Z }, nudges = 0 })
+end
+
+-- One of a machine's per MACHINE_GAP, and one a tick of each player who drops by hand:
+-- the player's output throws out ten a second and looks at nothing in its way (radius
+-- 0, read 2027-01-01). One per gap, 560 boxes hung in the air for minutes.
+local function releaseMachineOutput()
+    releaseUnderway()
+    local due, lanes, rest = {}, { machine = now() - lastMachineDrop < MACHINE_GAP }, {}
+    for _, m in ipairs(machineQueue) do
+        local lane = m.hand or "machine"
+        if lanes[lane] then rest[#rest + 1] = m else lanes[lane] = true due[#due + 1] = m end
+    end
+    for i = #machineQueue, 1, -1 do machineQueue[i] = rest[i] end
+    for _, m in ipairs(due) do release(m) end
 end
 local WAIT_FOR_REST = FOLLOW_SECONDS + 10
 
@@ -687,9 +705,10 @@ local function claimForPeer(actor, item, loc, bound)
             -- Without collision since the spawn (holdCopy): back on, query only.
             showCopy(p, actor, "at the claim")
             -- Held on the boat since the spawn: let go before it gets physics.
-            local function free() if p.held then props.unfasten(root) end end
+            local function free() if p.held then props.unfasten(root) else props.canBeCarried(actor) end end
             if p.hung then
                 free()
+                actor.bSimulatePhysics = false      -- it hangs, also when the game builds its mesh anew
                 M.HUNG.hang(actor, root, p, tree)
             elseif p.world then
                 free()
@@ -701,19 +720,18 @@ local function claimForPeer(actor, item, loc, bound)
                 net.send("rest", p.peerId)
                 pcall(piecekeep.set, root, p.peerId, "hold", p.boat)
                 underway[#underway + 1] = { path = pathOf(actor), id = p.peerId, boat = piecekeep.ref(p.boat) }
-            elseif p.machineOut and props.onBoat(p.loc) and props.ownsPhysicsAt(p.loc) then
+            elseif p.frozen and p.boat and props.ownsBoat(p.boat) then
+                -- The boat the dropper named: by this game's outline of it, a box dropped
+                -- at the rail was on no boat and hung there for good (2027-01-01).
                 -- Falls here like this game's own machine output; streamed until it rests.
                 -- One at a time: arriving in a burst, five copies at the outlet at once
-                -- got physics together and flew apart (2026-11-19).
+                -- got physics together and flew apart (2026-11-19). What a player dropped
+                -- by hand falls too: welded where it appeared, a stack hung in the air,
+                -- one inside the other (user 2027-01-01).
                 pcall(still.off, root)
-                machineQueue[#machineQueue + 1] = { path = pathOf(actor), id = p.peerId, held = p.held, boat = piecekeep.ref(p.boat) }
+                machineQueue[#machineQueue + 1] = { path = pathOf(actor), id = p.peerId, held = p.held, boat = piecekeep.ref(p.boat),
+                    hand = not p.machineOut and (p.from or 0) or nil }
                 if p.held then pcall(piecekeep.set, root, p.peerId, "hold", p.boat) end
-            elseif p.frozen and props.onBoat(p.loc) then
-                -- The game freezes a drop on a boat and welds it where it lies; spawned
-                -- with physics on the boat this game drives, several dropped at one spot
-                -- burst apart and rolled the boat (2026-11-19, also 0.2.6). Welded here too.
-                props.weldOnBoat(actor.RootComponent, p.loc)
-                if p.boat then pcall(piecekeep.set, root, p.peerId, "hold", p.boat) end
             elseif props.onBoat(p.loc) and props.ownsPhysicsAt(p.loc) then
                 free()
                 pcall(function() root:SetSimulatePhysics(true) end)

@@ -374,12 +374,18 @@ local function showShape(e, on)
     end
 end
 
+-- A world place for the projection: on a sailing deck the camera is a step behind.
+function M.seen(l)
+    local boat = package.loaded.boat
+    return boat and boat.asCameraSees and boat.asCameraSees(l) or l
+end
+
 -- The widget e put where the point up over p's place is on the screen.
 local function putAt(e, p, pc, up)
     local l = p.puppet:K2_GetActorLocation()
     local out = {}
     -- False behind the camera.
-    local ahead = StaticFindObject(WLL):ProjectWorldLocationToWidgetPosition(pc, { X = l.X, Y = l.Y, Z = l.Z + up }, out, false)
+    local ahead = StaticFindObject(WLL):ProjectWorldLocationToWidgetPosition(pc, M.seen({ X = l.X, Y = l.Y, Z = l.Z + up }), out, false)
     if ahead == true then
         local at = (out.X and out) or out.ScreenPosition
         e.w:SetRenderTranslation({ X = at.X, Y = at.Y })
@@ -461,7 +467,7 @@ local function placeEdge(p, pc, up, view, t)
     end
     local size = screenSize(pc, t)
     local l = p.puppet:K2_GetActorLocation()
-    l = { X = l.X, Y = l.Y, Z = l.Z + up }
+    l = M.seen({ X = l.X, Y = l.Y, Z = l.Z + up })
     local out = {}
     local ahead = StaticFindObject(WLL):ProjectWorldLocationToWidgetPosition(pc, l, out, false) == true
     local dx, dy

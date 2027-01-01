@@ -479,6 +479,14 @@ local function stillBody(actor, spinOnly, b)
     end)
 end
 
+-- How fast boat b sails (cm/s), also one this game only follows: that hull is
+-- stilled every frame, and the engine says 0.
+function M.speedOf(b)
+    local r = remote[keyOf(b)]
+    local v = r and r.v and now() - r.t < 1.0 and r.v or b:GetVelocity()
+    return { X = v.X, Y = v.Y, Z = v.Z }
+end
+
 -- Taking over, the hull gets the speed the other game last sent: the follower's
 -- hull is stilled every frame, and the boat stopped dead at each change of
 -- owner (user 2026-11-19).
@@ -2536,7 +2544,7 @@ end
 -- for this frame yet (the frame callbacks that fill it run after this), so
 -- asking it here would cost five calls where these are two.
 local function carryAirborne()
-    own.framePawn = nil
+    own.framePawn, own.deckStep = nil, nil
     local pawn = localPC().Pawn
     if not (pawn and pawn:IsValid()) then endCarry() return end
     own.framePawn = pawn
@@ -2553,9 +2561,11 @@ local function carryAirborne()
     if mode == CFG.MOVE_WALKING then
         local b, bkey = boatUnder(pawn)
         setImpart(cm, addr, b == nil)
+        local was, loc, rot = carry.key, carry.loc, carry.rot
         endCarry()
         if b then
             carry.key, carry.loc, carry.rot = bkey, b:K2_GetActorLocation(), b:K2_GetActorRotation()
+            if was == bkey and remote[bkey] then own.deckStep = { loc, rot, carry.loc, carry.rot } end
         end
         return
     end
@@ -2570,11 +2580,23 @@ local function carryAirborne()
     local rel = kml:InverseTransformLocation(old, p)
     if math.abs(rel.X) > CFG.CARRY_MAX_DIST or math.abs(rel.Y) > CFG.CARRY_MAX_DIST then endCarry() return end
     local dest = kml:TransformLocation(kml:MakeTransform(l, r, one), rel)
+    if remote[carry.key] then own.deckStep = { carry.loc, carry.rot, l, r } end
     carry.loc, carry.rot = l, r
     own.movedBy = "in the air"
     pawn:K2_SetActorLocation(dest, true, {}, false)
     carry.frames = carry.frames + 1
     carry.dist = carry.dist + math.sqrt((dest.X - p.X) ^ 2 + (dest.Y - p.Y) ^ 2)
+end
+
+-- The world place l as the camera still sees it. On a boat this game follows the
+-- deck has just been placed, the own player and the camera only go along later in
+-- the frame: a name drawn for the new place jumped by up to 31 cm from frame to
+-- frame at 10 m/s (measured at a guest 2027-01-01; 1 cm at the one who steers).
+function M.asCameraSees(l)
+    local s = own.deckStep
+    if not s then return l end
+    local kml, one = UEHelpers.GetKismetMathLibrary(), { X = 1, Y = 1, Z = 1 }
+    return kml:TransformLocation(kml:MakeTransform(s[1], s[2], one), kml:InverseTransformLocation(kml:MakeTransform(s[3], s[4], one), l))
 end
 
 -- Other modules that move things every frame (npc.lua).

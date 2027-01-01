@@ -1534,6 +1534,32 @@ function IX.detachedObjects(d)
     return StaticFindObject(d.child), StaticFindObject(d.parent)
 end
 
+-- What the own player takes off a boat this game only follows (the game's own tag while
+-- a piece flies into the backpack). The game pulls it with the deck's speed in the sum,
+-- and a followed deck stands still for the engine: at 12 m/s the piece hung 2 m behind
+-- and knocked about the deck for 3 s, until the game gave up waiting and took it (user
+-- 2027-01-01; 0.3 s at the one who steers). So on a boat under way it is at the player
+-- in every frame until the game has taken it.
+CFG.COLLECTING = "Collecting"
+IX.taken = {}           -- { piece, boat } (native.hold), everything that came off since the last frame
+function IX.pullTaken()
+    local list = IX.taken
+    if #list == 0 then return end
+    IX.taken = {}
+    local me = localPC().Pawn:K2_GetActorLocation()
+    for _, e in ipairs(list) do
+        local a, b = native.held(e.piece), native.held(e.boat)
+        if a and b and not a:IsActorBeingDestroyed() and a:ActorHasTag(FName(CFG.COLLECTING)) then
+            local v = require("boat").speedOf(b)
+            if v.X * v.X + v.Y * v.Y > M.underwaySpeed * M.underwaySpeed then
+                a:K2_SetActorLocation(me, false, {}, true)
+                a.RootComponent:SetPhysicsLinearVelocity(v, false, FName("None"))
+            end
+            IX.taken[#IX.taken + 1] = e
+        end
+    end
+end
+
 -- Registered once the world has settled; during loading EndPlay runs for many
 -- actors and entering Lua that often has crashed UE4SS.
 -- The hooks stay registered when a world is left and the next one loads; they
@@ -1592,6 +1618,7 @@ function M.arm()
                 return
             end
             if mine then return end
+            IX.taken[#IX.taken + 1] = { piece = native.hold(c), boat = native.hold(p:GetOwner()) }
             detached[#detached + 1] = { child = c:GetFullName():match("%S+%s+(%S+)"), parent = p:GetFullName():match("%S+%s+(%S+)"),
                 ch = native.keep(c), ph = native.keep(p) }
         end)
@@ -2230,7 +2257,22 @@ function IX.undressAll()
 end
 M.fixedPiece, M.undress, M.undressAll = IX.fixedPiece, IX.undress, IX.undressAll
 
-local function setWelded(comp, welded)
+-- A loose piece made by drops.lua comes into the world with the actor's own
+-- bSimulatePhysics off, and with that the game holds it for a fixed one: asked
+-- whether it may be grabbed (VoyagePersistentSubsystem:IsActorDetachable) it says no
+-- and takes "Detachable" off again. So every player could carry what they had dropped
+-- themselves and nobody else could (user 2027-01-01, read in the game's code and live).
+-- On as the class has it: a mooring cable's socket is a fixed one by its class.
+function IX.canBeCarried(owner)
+    local ok, err = pcall(function()
+        if owner.bSimulatePhysics == false and owner:GetClass():GetCDO().bSimulatePhysics == true then owner.bSimulatePhysics = true end
+    end)
+    if not ok then log.error("a dropped piece cannot be grabbed here: %s", tostring(err)) end
+end
+M.canBeCarried = IX.canBeCarried
+
+-- spawning: still inside its spawn, where the game would turn physics on by it.
+local function setWelded(comp, welded, spawning)
     -- Welded as the game welds its own: only the chain tag its modules have.
     local fixedOwner = comp:GetOwner()
     if alive.of(fixedOwner) and IX.fixedPiece(fixedOwner) then
@@ -2245,6 +2287,7 @@ local function setWelded(comp, welded)
     -- more (a dropped material, 151 errors in half an hour, 2026-12-16).
     local owner = comp:GetOwner()
     if not alive.of(owner) then return end
+    if not spawning then IX.canBeCarried(owner) end
     local ok, err = pcall(setWeldTags, owner, welded)
     if not ok then log.error("weld tags: %s", tostring(err)) end
 end
@@ -2578,7 +2621,7 @@ end
 function M.holdOnBoat(comp, b)
     local hull = b and b:IsValid() and hullOf(b)
     if not hull then return false end
-    fastenWithoutWeld(comp, hull)
+    fastenWithoutWeld(comp, hull, true)
     return true
 end
 
@@ -2629,7 +2672,7 @@ end
 -- Follows the boat without becoming part of the hull's body and without
 -- physics: loose on the guest's boat, which the mod places every frame, a
 -- piece shook until picked up (2026-11-18).
-fastenWithoutWeld = function(comp, hull)
+fastenWithoutWeld = function(comp, hull, spawning)
     pcall(M.still.off, comp)
     -- Through the game's persistent subsystem (AttachActor) where the piece is
     -- an actor's root, as the game attaches what it saves: the save gets the
@@ -2646,7 +2689,7 @@ fastenWithoutWeld = function(comp, hull)
         end
     end)
     if not onHull then pcall(function() comp:K2_AttachToComponent(hull, FName("None"), 1, 1, 1, false) end) end
-    setWelded(comp, true)
+    setWelded(comp, true, spawning)
     -- Query only: seen, aimed at and picked up, but it cannot push. With full
     -- collision, grinder output fastened at the outlet kept shoving the hull once
     -- this game moved the boat (2026-11-19).
@@ -3257,6 +3300,7 @@ local function reweld(d, grabbedNow)
     if alive.of(mod) then return end
     local root = actor.RootComponent
     if not alive.of(root) then return end
+    if actor:ActorHasTag(FName(CFG.COLLECTING)) then return end     -- IX.pullTaken
     local grabbedOwner = alive.of(grabbedNow) and grabbedNow:GetOwner()
     if alive.of(grabbedOwner) and grabbedOwner:GetAddress() == actor:GetAddress() then return end
     local pc = actor:GetComponentByClass(StaticFindObject(CFG.PERSIST_CLASS))
@@ -4901,6 +4945,7 @@ function M.frame() return IX.withBoats(true, IX.frame) end
 function IX.frame()
     local t = now()
     catchFallingBoxes()
+    IX.pullTaken()
     if heldNow() and heldId and t - lastHeldSent >= CFG.HELD_INTERVAL * M.heldStep() then
         lastHeldSent = t
         pcall(function() sendProp(wire(heldId), held, true, nil, M.prevFrameNow()) end)
@@ -5436,6 +5481,7 @@ function M.reset()
     end
     IX.moved = {}
     IX.lost, IX.lostFor = {}, 0
+    IX.taken = {}
     detached, boundsCache, watching, lastReweld, onBack, goneAt = {}, {}, {}, {}, {}, {}
     goneFrom, IX.gonePlace, IX.hung = {}, {}, {}
     HO.list = {}

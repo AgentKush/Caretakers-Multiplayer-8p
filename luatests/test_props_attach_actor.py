@@ -90,3 +90,22 @@ def test_unreal_detach_when_the_game_left_it_on(game):
     assert game.eval('comp.parent') is None
     assert table(game.eval('ops'))[-1] in ("unreal detach", "physics true", "physics false")
     assert "unreal detach" in table(game.eval('ops'))
+
+
+def test_what_another_player_dropped_can_be_grabbed(game):
+    """With the actor's own bSimulatePhysics off the game takes "Detachable" off when
+    asked for a grab: only the dropper could carry a box (user 2027-01-01)."""
+    game.run(ATTACH)
+    game.run("""
+        function dropped(byClass)
+            local comp, owner = piece()
+            owner.bSimulatePhysics = false
+            function owner:GetClass() return { GetCDO = function() return { bSimulatePhysics = byClass } end } end
+            return comp, owner
+        end
+        box, boxOwner = dropped(true) fasten(box, HULL, true) inSpawn = boxOwner.bSimulatePhysics fasten(box, HULL)
+        socket, socketOwner = dropped(false) fasten(socket, HULL)
+    """)
+    assert game.eval("inSpawn") is False                    # the game would turn physics on by it there
+    assert game.eval("boxOwner.bSimulatePhysics") is True
+    assert game.eval("socketOwner.bSimulatePhysics") is False

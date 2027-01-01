@@ -69,3 +69,32 @@ def test_a_world_left_gives_the_queued_handles_back(game):
     game.run(HOOK + HANDLES)
     game.run('comesOff(thing("Crate", false)) props.reset()')
     assert game.eval('released') == 2
+
+
+def test_a_piece_taken_off_a_sailing_boat_stays_at_the_player_until_it_is_in(game):
+    """It fell behind the deck and knocked about for 3 s (user 2027-01-01)."""
+    game.run(HOOK + HANDLES)
+    game.run("""
+        FName = function(n) return n end
+        native.hold, native.held = function(o) return o end, function(k) return not k.gone and k or nil end
+        require("boat").speedOf = function() return { X = SPEED, Y = 0, Z = 0 } end
+        props.init(net, function() end, function() return { Pawn = { IsValid = function() return true end,
+            GetComponentByClass = function() end, K2_GetActorLocation = function() return { X = 7, Y = 8, Z = 9 } end } } end, function() return clock end)
+        function take(tag, speed)
+            SPEED, puts, pushed = speed, 0, nil
+            box = thing("Box", false)
+            box.RootComponent = { IsValid = function() return true end, SetPhysicsLinearVelocity = function(_, v) pushed = v.X end }
+            function box:IsActorBeingDestroyed() return false end
+            function box:ActorHasTag(t) return t == tag end
+            function box:K2_SetActorLocation(l) puts = puts + 1 at = l.X end
+            comesOff(box) props.frame() props.frame()
+        end
+    """)
+    game.run('take("Collecting", 1200)')
+    assert (game.eval("puts"), game.eval("at"), game.eval("pushed")) == (2, 7, 1200)
+    game.run('box.gone = true props.frame()')
+    assert game.eval("puts") == 2
+    game.run('take("Collecting", 10)')                      # the game's own flight arrives
+    assert game.eval("puts") == 0 and game.eval("pushed") is None
+    game.run('box.gone = true take("Detachable", 1200)')                    # knocked loose
+    assert game.eval("puts") == 0

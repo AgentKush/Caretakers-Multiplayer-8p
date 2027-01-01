@@ -78,7 +78,7 @@ pawn = obj({ K2_GetActorLocation = function() return { X = 0, Y = 0, Z = 0 } end
 props = { claimedPaths = {}, sentDrops = {} }
 function props.alias(theirs, ours) aliases[#aliases + 1] = theirs .. "=" .. ours end
 function props.wire(id) return "1:" .. id end
-for _, k in ipairs({ "claimed", "noteBegin", "registerOwn", "markOwn", "suppressGone", "sendProp", "watch" }) do
+for _, k in ipairs({ "claimed", "noteBegin", "registerOwn", "markOwn", "suppressGone", "sendProp", "watch", "canBeCarried" }) do
     props[k] = function() end
 end
 function props.onBoat() return false end
@@ -251,6 +251,7 @@ BOAT = '''
     function props.unfasten(comp) calls[#calls + 1] = "unfasten" comp.actor.coll = 3 end
     function props.onBoat() return true end
     function props.ownsPhysicsAt() return true end
+    function props.ownsBoat() return props.ownsPhysicsAt() end
     function props.watch(id, root) calls[#calls + 1] = "watch physics " .. tostring(copies[1].physics) end
     function give(mode)
         drops.handle({ "drop", "1", "3:77", IRON, "100", "0", "0", "0", "0", "0", "1", mode, "B1",
@@ -290,6 +291,61 @@ def test_a_copy_the_game_gave_collision_after_begin_play_is_held_again(game):
     game.run('copies[1].coll = 3 SPEED = 100 copies[1].id = "501" tick()')
     assert table(game.eval('calls')) == ["hold", "hold", "collision false", "collision true", "hold", "fasten"]
     assert game.eval('copies[1].coll') == 1 and game.eval('copies[1].actorColl') is True
+    assert _errors(game) == []
+
+
+def test_what_a_guest_dropped_falls_where_the_boat_is_moved_and_waits_elsewhere(game):
+    """Welded where it appeared, a stack hung in the air, one inside the other (user 2027-01-01)."""
+    game.run(SETUP)
+    game.run(BOAT + """
+        SPEED = 900
+        local made = looseItem
+        function looseItem(...)
+            local a = made(...)
+            function a.RootComponent:SetPhysicsLinearVelocity(v) SPEED_GIVEN = v.X end
+            function a.RootComponent:WakeAllRigidBodies() end
+            function a.RootComponent:GetOwner() return a end
+            return a
+        end
+        objects["/Game/L.L:PersistentLevel.Boat"] = BOAT
+        function props.grabbedOwnerAddr() end
+        function props.weldOnBoat() calls[#calls + 1] = "weld" end
+        give("f") for _ = 1, 20 do tick() end
+    """)
+    assert _errors(game) == []
+    calls = table(game.eval('calls'))
+    assert "weld" not in calls and "fasten" not in calls and calls[-2:] == ["unfasten", "watch physics true"]
+    assert game.eval("SPEED_GIVEN") == 900
+    assert _errors(game) == []
+
+
+def test_dropped_at_the_rail_it_falls_too(game):
+    game.run(SETUP)
+    game.run(BOAT + """
+        function props.onBoat() return false end
+        function props.grabbedOwnerAddr() end
+        local made = looseItem
+        function looseItem(...)
+            local a = made(...)
+            function a.RootComponent:SetPhysicsLinearVelocity() end
+            function a.RootComponent:WakeAllRigidBodies() end
+            function a.RootComponent:GetOwner() return a end
+            return a
+        end
+        give("f") for _ = 1, 5 do tick() end
+    """)
+    assert _errors(game) == []
+    assert table(game.eval('calls'))[-1] == "watch physics true"
+
+
+def test_in_a_third_game_it_waits_for_the_one_that_moves_the_boat(game):
+    game.run(SETUP)
+    game.run(BOAT + """
+        function props.ownsPhysicsAt() return false end
+        function props.weldOnBoat() calls[#calls + 1] = "weld" end
+        give("f") for _ = 1, 20 do tick() end
+    """)
+    assert "weld" not in table(game.eval('calls')) and game.eval("copies[1].physics") is not True
     assert _errors(game) == []
 
 
