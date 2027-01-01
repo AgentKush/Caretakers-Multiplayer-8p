@@ -36,6 +36,7 @@ Network protocol 0.5.10-mp8: all players need this build.
 - A vehicle on a boat another player steers slid over the deck, and guests slid with it: it is carried with the boat, without physics (reports 20261220-215559, -220348).
 - A mooring line hooked to a vehicle was removed again seconds later, because the others' games reported their copy of it as taken off, and one hooked on again right after was not shown to the others (reports 20261220-210140, 20261222-002521).
 - Boat engines went out under way: an engine's energy no longer goes back from a guest to the host (report 20261220-220348).
+- A boat's anchors dropped again while another player sailed it and its own player was ashore: the game drops them once its own player is more than 40 m away, and does not know of the others. That rule now rests while another player's game moves the boat.
 - Mounted cables and hoses laid between things behind the boat's stern stayed fixed in the world, so the boat hung on them and could not go ahead. A mounted cable with both ends on a boat or vehicle is now fastened to it, also one from the save the boat has left behind (reports 20261221-235813, 20261222-000045).
 - A wind turbine a guest had built on the boat fell off at the host when a shot hit it, and hung upside down through the deck: the host's copy was marked as a loose piece, which the game lets go at any hit (report 20261222-003820).
 - The gyrocopter's engine went out as a guest took off: the host no longer lowers a vehicle's levels while a player drives it (report 20261220-214115).

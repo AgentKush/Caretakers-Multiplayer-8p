@@ -3433,6 +3433,29 @@ function own.engineDiag()
     if #rows > 0 then log.debug("boat engines: %s", table.concat(rows, "; ")) end
 end
 
+-- The game drops a boat's anchors as soon as its own player is more than 40 m from it
+-- (bKillSwitch, MaxPlayerPawnDistance), and knows nothing of the other players: with
+-- this one ashore while another sails, the anchors here fell again after every lift,
+-- and the boat, taken over, still had metres of cable out (bench 2026-12-29).
+-- Off while another game moves the boat. A boat that goes from one player to another
+-- has no state for a moment (adopt); the anchors fall within 0.1 s, so the rule comes
+-- back only after LEFT_AFTER seconds without one.
+own.killOff = {}        -- key -> true while the mod has this boat's switch off
+own.LEFT_AFTER = 1
+function own.dropWhenLeft(key, actor, driving)
+    local follows = not driving and M.peerControls(key)
+        and (remote[key] ~= nil or (own.quiet[key] or 0) <= own.LEFT_AFTER)
+    if follows and actor.bKillSwitch then
+        actor.bKillSwitch = false
+        if not own.killOff[key] then log("boat %s: another player steers, the anchors no longer drop when I am far away", key) end
+        own.killOff[key] = true
+    elseif not follows and own.killOff[key] then
+        actor.bKillSwitch = true
+        own.killOff[key] = nil
+        log("boat %s: the game's own rule for a boat left behind applies again", key)
+    end
+end
+
 function M.tick()
     scan()
     pcall(orderTicks)
@@ -3488,6 +3511,10 @@ function M.tick()
     if myKey and not boats[myKey] then boats[myKey] = myBoat end
     for key, actor in pairs(boats) do
         if actor:IsValid() then
+            if key:sub(1, 2) == "id" then
+                local okD, errD = pcall(own.dropWhenLeft, key, actor, key == myKey)
+                if not okD then require("faults").fold("boat-left", "boat left-behind rule error", errD) end
+            end
             if key == myKey then
                 if not iOwn(key) then
                     -- A moored boat stays held (hull physics off) when someone takes the wheel.
@@ -3782,7 +3809,7 @@ function M.reset()
     movementOff, catchup, orderedBoats, hold, rest, hulls = {}, {}, {}, {}, {}, {}
     boats, lastScan, remote, owner, described, lastPawnClass, bodies, bodySearch, lastSent = native.heldMap(), -100, {}, {}, {}, nil, native.heldMap(), {}, {}
     own.forced, own.quiet, own.corrected, own.tickAt, own.idle = {}, {}, {}, nil, {}
-    own.gates, own.modCache = {}, {}
+    own.gates, own.modCache, own.killOff = {}, {}, {}
     anchorParts, soft, throttleLow, anchorLiftAt, lastSet, trapLast, restartAnchors = {}, {}, {}, {}, {}, {}, {}
     LH.first, LH.hold, LH.taken = {}, {}, {}
     liftTimes, anchorRestUntil, anchorHeld, moduleHeld = {}, {}, {}, {}
